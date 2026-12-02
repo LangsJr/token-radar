@@ -30,7 +30,6 @@
     if (days >= 365) return (days / 365).toFixed(1) + 'y';
     return Math.max(0, Math.round(days)) + 'd';
   }
-  function esc(s) { return String(s == null ? '' : s); }
 
   // The model, as the page recomputes it from the snapshot figures. Same rules as lib/model.ts:
   // growth, maturity from age, chain diversity, category prior, candidate discount. No name is
@@ -360,10 +359,11 @@
     );
     if (row.weak_candidate) {
       head.appendChild(el('div', { class: 'warn-box' },
-        'Weak candidate: ' + (row.weak_reason || 'a wrapped, staked or bridged product') + '. Its token, if one ever comes, is unlikely to be a new standalone asset, so the model multiplies its value by ' + row.candidate_multiplier + ' and ranks it in the board\u2019s tail.'
+        'Weak candidate: ' + (row.weak_reason || 'a wrapped, staked or bridged product') + '. Its token, if one ever comes, is unlikely to be a new standalone asset, so the model multiplies its value by ' + row.candidate_multiplier + '.'
       ));
     }
-    // The farm plan comes before the breakdown: the plan is what a reader acts on.
+    // The farm plan and the breakdown sit side by side: the plan is what a reader acts on,
+    // and the breakdown is what the protocol is worth, factor by factor.
     var farm = el('div', { class: 'panel' },
       el('div', { class: 'farm-head' },
         el('h2', { text: 'Farm plan' }),
@@ -376,7 +376,6 @@
         return el('li', null, el('b', { text: action }), el('span', { class: 'cost', text: tail }));
       }))
     );
-    head.appendChild(farm);
     var breakdown = el('div', { class: 'panel' },
       el('div', { class: 'table-wrap' },
         el('table', { class: 'breakdown' },
@@ -395,7 +394,7 @@
         )
       )
     );
-    head.appendChild(breakdown);
+    head.appendChild(el('div', { class: 'detail-grid' }, farm, breakdown));
     head.appendChild(el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the page recomputes this row as ' + fmtUsd(recomputed) + (recomputed === row.model_value_usd ? ', the same number the board\u2019s model value carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' }));
     return head;
   }

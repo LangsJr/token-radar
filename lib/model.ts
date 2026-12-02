@@ -353,7 +353,9 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     .sort((a, b) => b.score - a.score || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0))
     .slice(0, EARLY_ROWS);
   for (const e of early) chosen.set(e.p.slug, e.p);
-  // The tail: weak candidates, by model score, flagged and discounted, ranked after the clean rows.
+  // Weak candidates: by model score, flagged and discounted. They are not pushed after the clean
+  // rows by position: a weak protocol with a very large TVL can still outrank a small clean row
+  // on its discounted value, and the flag and the 0.02 multiplier are what mark it weak.
   const weak = snapshot.protocols
     .filter((p) => !chosen.has(p.slug) && isWeakCandidate(p))
     .map((p) => ({ p, score: impliedValue(p, snapshot.as_of, model).implied }))
@@ -480,6 +482,11 @@ function gasFor(chain: string): string {
   return 'about $2 of gas';
 }
 
+/** "a" or "an" for a name, by its first letter. */
+function articleFor(name: string): string {
+  return /^[AEIOU]/i.test(name) ? 'an' : 'a';
+}
+
 /** The category's one action, in the words a farmer can follow. */
 function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
@@ -490,13 +497,83 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge.`;
   if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
-  if (c.includes('curator') || c.includes('allocator')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
+  if (c.includes('curator') || c.includes('allocator')) return `Deposit $${capital} into ${articleFor(name)} ${name} vault on ${chain} and keep the shares.`;
   if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
   if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
   if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
-  if (c.includes('launchpad')) return `Commit $${capital} to a ${name} sale or allocation on ${chain} and keep the position.`;
+  if (c.includes('launchpad')) return `Commit $${capital} to ${articleFor(name)} ${name} sale or allocation on ${chain} and keep the position.`;
   if (c.includes('payment')) return `Route $${capital} of payments through ${name} on ${chain} and keep using it.`;
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
+}
+
+/** The category's kind, one word, so the plan's repeated actions can vary by what the protocol does. */
+function catKind(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return 'lend';
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm') || c.includes('farm')) return 'dex';
+  if (c.includes('bridge')) return 'bridge';
+  if (c.includes('staking') || c.includes('restak')) return 'stake';
+  if (c.includes('perpetual') || c.includes('derivative')) return 'perp';
+  if (c.includes('prediction')) return 'predict';
+  if (c.includes('curator') || c.includes('allocator')) return 'vault';
+  if (c.includes('stable')) return 'stable';
+  if (c.includes('rwa')) return 'rwa';
+  if (c.includes('insurance')) return 'cover';
+  if (c.includes('launchpad')) return 'sale';
+  if (c.includes('payment')) return 'pay';
+  return 'deposit';
+}
+
+/** The same action as actionFor, without the protocol's name: the second chain's step already names the chain. */
+function shortActionFor(p: SnapshotProtocol, capital: number, chain: string): string {
+  switch (catKind(p)) {
+    case 'lend': return `Supply $${capital} of USDC on ${chain} and keep the position open.`;
+    case 'dex': return `Provide $${capital} of liquidity to the main pool on ${chain} and keep the position open.`;
+    case 'bridge': return `Bridge $${capital} of USDC to ${chain} and use the bridged funds in its app.`;
+    case 'stake': return `Stake $${capital} of the chain's staking asset on ${chain} and keep the receipt.`;
+    case 'perp': return `Deposit $${capital} of USDC as margin on ${chain} and open one small hedge.`;
+    case 'predict': return `Fund $${capital} and place one market position on ${chain}.`;
+    case 'vault': return `Deposit $${capital} into a vault on ${chain} and keep the shares.`;
+    case 'stable': return `Mint or deposit $${capital} of the stable asset on ${chain}.`;
+    case 'rwa': return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
+    case 'cover': return `Buy $${capital} of cover on ${chain} and keep the policy.`;
+    case 'sale': return `Commit $${capital} to a sale or allocation on ${chain} and keep the position.`;
+    case 'pay': return `Route $${capital} of payments on ${chain} and keep using it.`;
+    default: return `Deposit $${capital} of USDC on ${chain} and keep the position open.`;
+  }
+}
+
+/** The week's recurring action, by what the protocol does: the plan's cadence is not one generic line. */
+function weeklyActionFor(p: SnapshotProtocol): string {
+  switch (catKind(p)) {
+    case 'lend': return 'Each week, adjust the position: top up the supply or repay a little of the borrow.';
+    case 'dex': return 'Each week, swap a small amount through the pool or add a little more liquidity.';
+    case 'bridge': return 'Each week, bridge a small amount, so the wallet stays active on both sides.';
+    case 'stake': return 'Each week, claim any rewards the position earned and restake them.';
+    case 'perp': return 'Each week, check the hedge and rebalance it if the market moved.';
+    case 'predict': return 'Each week, settle one market and open another.';
+    case 'vault': return 'Each week, check the vault\u2019s performance and top it up when it lags.';
+    case 'stable': return 'Each week, move a small amount through the stable asset to keep the wallet active.';
+    case 'rwa': return 'Each week, check the yield asset\u2019s distributions and keep the position open.';
+    case 'cover': return 'Each week, check the policy and the cover pool, and keep the position open.';
+    case 'sale': return 'Each week, check for a new sale or allocation and commit a small amount when one opens.';
+    case 'pay': return 'Each week, route a payment through the protocol to keep the wallet active.';
+    default: return 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.';
+  }
+}
+
+/** A second, different qualifying action on the same chain, by what the protocol does. */
+function secondActionFor(p: SnapshotProtocol): string {
+  switch (catKind(p)) {
+    case 'lend': return 'Make a second qualifying action: borrow a small amount against the supply, then repay it within the week.';
+    case 'dex': return 'Make a second qualifying action: swap a small amount through another pool, so the wallet shows a second kind of activity.';
+    case 'bridge': return 'Make a second qualifying action: bridge a small amount back, so the wallet shows activity in both directions.';
+    case 'stake': return 'Make a second qualifying action: claim any staking rewards and restake them, so the wallet shows a second action.';
+    case 'perp': return 'Make a second qualifying action: open and close a second small hedge, so the wallet shows more than one position.';
+    case 'predict': return 'Make a second qualifying action: settle a second market position, so the wallet shows more than one kind of activity.';
+    case 'vault': return 'Make a second qualifying action: deposit into a second vault, so the wallet shows more than one kind of activity.';
+    default: return 'Make a second, different qualifying action — a swap, a vote or a deposit into another pool — so the wallet shows more than one kind of activity.';
+  }
 }
 
 /** The risk a farmer should plan for, from the protocol's own category. */
@@ -535,20 +612,20 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   ];
   if (second !== null) {
     steps.push({
-      text: `Use ${p.name} on ${second} as well: ${actionFor(p, Math.max(25, Math.floor(capital / 2)), second)}`,
+      text: shortActionFor(p, Math.max(25, Math.floor(capital / 2)), second),
       cost: `$${Math.max(25, Math.floor(capital / 2))} of capital and ${gasFor(second)} for the transaction`,
       time: '15 minutes to set up',
     });
   } else {
     steps.push({
-      text: `Make a second, different qualifying action — a swap, a vote or a deposit into another pool — so the wallet shows more than one kind of activity.`,
+      text: secondActionFor(p),
       cost: `${gas} for the transaction`,
       time: '10 minutes',
     });
   }
   steps.push(
     {
-      text: `Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.`,
+      text: weeklyActionFor(p),
       cost: `${gas} a week`,
       time: '10 minutes a week',
     },
